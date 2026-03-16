@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Strava Dashboard</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">Local dashboard</p>
+          <h1>Strava Ride Review</h1>
+          <p class="subtle">Automatic sync on your Mac. Your data stays local.</p>
+        </div>
+        <div class="actions">
+          <a class="button" id="connect-button" href="/auth/strava">Connect Strava</a>
+          <button class="button secondary" id="sync-button">Sync now</button>
+          <button class="button secondary" id="settings-toggle">Settings</button>
+        </div>
+      </header>
+
+      <section class="panel setup-panel" id="setup-panel" hidden>
+        <div class="panel-header compact-header">
+          <div>
+            <h2>First-run setup</h2>
+            <p class="subtle" id="setup-status">Add your Strava app settings, then connect your account.</p>
+          </div>
+        </div>
+        <div class="setup-grid">
+          <form id="settings-form" class="settings-form">
+            <label class="field">
+              <span>Strava client ID</span>
+              <input id="client-id-input" name="clientId" type="text" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Strava client secret</span>
+              <input id="client-secret-input" name="clientSecret" type="password" autocomplete="off" placeholder="Paste once, stored locally" />
+            </label>
+            <label class="field field-wide">
+              <span>Redirect URI</span>
+              <input id="redirect-uri-input" name="redirectUri" type="url" />
+            </label>
+            <label class="field field-wide">
+              <span>Scopes</span>
+              <input id="scopes-input" name="scopes" type="text" />
+            </label>
+            <label class="field compact-field">
+              <span>Local port</span>
+              <input id="port-input" name="port" type="number" min="1024" max="65535" />
+            </label>
+            <div class="settings-actions field-wide">
+              <button class="button" type="submit" id="save-settings-button">Save settings</button>
+              <a class="button secondary" href="/auth/strava" id="setup-connect-button">Save and connect</a>
+            </div>
+            <p class="subtle" id="settings-hint">The desktop app stores settings in a local JSON file instead of making you edit <code>.env</code>.</p>
+          </form>
+          <aside class="setup-notes">
+            <article class="mini-note">
+              <strong>Strava app callback</strong>
+              <span id="callback-preview">http://localhost:4312/auth/strava/callback</span>
+            </article>
+            <article class="mini-note">
+              <strong>What happens next</strong>
+              <span>1. Save settings. 2. Click Connect Strava. 3. Approve access. 4. Run your first sync.</span>
+            </article>
+            <article class="mini-note">
+              <strong>Desktop-ready</strong>
+              <span>This project can now run in Electron while keeping the same local dashboard APIs.</span>
+            </article>
+          </aside>
+        </div>
+      </section>
+
+      <section class="grid metrics" id="metrics"></section>
+
+      <section class="top-grid">
+        <section class="panel map-panel">
+          <div class="panel-header panel-header-stack-mobile map-header">
+            <div>
+              <h2>Ride map</h2>
+              <p class="subtle" id="map-status">Loading map…</p>
+            </div>
+            <div class="map-toolbar">
+              <div class="segmented-control" id="map-mode-toggle">
+                <button class="segment is-active" data-map-mode="lines">Lines</button>
+                <button class="segment" data-map-mode="heat">Heatmap</button>
+              </div>
+              <div class="toolbar-row">
+                <label class="field compact-field">
+                  <span>Background</span>
+                  <select id="map-style-select">
+                    <option value="dark">Dark</option>
+                    <option value="light">Light</option>
+                    <option value="terrain">Terrain</option>
+                  </select>
+                </label>
+                <label class="field compact-field">
+                  <span>Focus</span>
+                  <select id="map-focus-select">
+                    <option value="all">All rides</option>
+                    <option value="recent">Last 12 rides</option>
+                    <option value="mapped">Mapped only</option>
+                  </select>
+                </label>
+                <label class="check-pill"><input type="checkbox" id="map-labels-toggle" checked /> Show labels</label>
+              </div>
+            </div>
+          </div>
+          <div id="ride-map"></div>
+          <div class="map-footer">
+            <div class="map-legend" id="map-legend"></div>
+            <div class="map-options-note subtle" id="map-options-note"></div>
+          </div>
+        </section>
+
+        <section class="panel snapshot-panel">
+          <div class="panel-header compact-header">
+            <div>
+              <h2>Snapshot</h2>
+              <p class="subtle">Fast read on where things stand.</p>
+            </div>
+          </div>
+          <div class="insight-cards compact" id="snapshot-cards"></div>
+          <div class="mini-list" id="snapshot-notes"></div>
+        </section>
+      </section>
+
+      <section class="panel fitness-panel">
+        <div class="panel-header panel-header-stack-mobile">
+          <div>
+            <h2>Fitness section</h2>
+            <p class="subtle" id="trends-status">Loading fitness…</p>
+          </div>
+          <div class="segmented-control" id="trends-mode-toggle">
+            <button class="segment is-active" data-trend-mode="miles">Volume</button>
+            <button class="segment" data-trend-mode="load">Load</button>
+            <button class="segment" data-trend-mode="ratio">A:C ratio</button>
+          </div>
+        </div>
+
+        <div class="fitness-layout">
+          <section class="fitness-main">
+            <div class="insight-cards compact" id="trend-cards"></div>
+            <div class="fitness-grid-two">
+              <section class="chart-card trend-chart-card">
+                <h3 id="trends-chart-title">Weekly volume</h3>
+                <div class="chart-wrap"><canvas id="trends-chart" height="240"></canvas></div>
+              </section>
+              <section class="chart-card trend-chart-card">
+                <h3>Rolling 7 / 28-day load</h3>
+                <div class="chart-wrap"><canvas id="load-chart" height="240"></canvas></div>
+              </section>
+            </div>
+            <section class="chart-card trend-chart-card">
+              <h3>Daily acute : chronic ratio</h3>
+              <div class="chart-wrap"><canvas id="ratio-chart" height="220"></canvas></div>
+            </section>
+          </section>
+
+          <aside class="fitness-sidebar">
+            <section class="story-block compact-story">
+              <div class="story-header">
+                <h3>Consistency</h3>
+                <span class="story-kicker">streaks & repeatability</span>
+              </div>
+              <div class="mini-list" id="consistency-cards"></div>
+            </section>
+            <section class="story-block compact-story">
+              <div class="story-header">
+                <h3>Sensor coverage</h3>
+                <span class="story-kicker">use what exists</span>
+              </div>
+              <div class="mini-list" id="sensor-cards"></div>
+            </section>
+            <section class="story-block compact-story">
+              <div class="story-header">
+                <h3>Weekly breakdown</h3>
+                <span class="story-kicker">latest blocks</span>
+              </div>
+              <div class="weekly-list" id="weekly-breakdown"></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section class="panel yearly-panel">
+        <div class="panel-header">
+          <h2>Yearly comparison</h2>
+          <p class="subtle" id="yearly-status">Loading yearly stats…</p>
+        </div>
+        <div class="year-cards" id="year-cards"></div>
+        <section class="chart-card yearly-chart-card">
+          <h3>Cumulative miles by year</h3>
+          <div class="chart-wrap"><canvas id="yearly-chart" height="240"></canvas></div>
+        </section>
+      </section>
+
+      <section class="insights-grid tightened-grid">
+        <section class="panel emphasis-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Pace vs prior years</h2>
+              <p class="subtle" id="pace-status">Loading pace…</p>
+            </div>
+          </div>
+          <div class="insight-cards compact" id="pace-cards"></div>
+        </section>
+
+        <section class="panel emphasis-panel">
+          <div class="panel-header compact-header">
+            <div>
+              <h2>Records & milestones</h2>
+              <p class="subtle">Cleaner callouts from your local archive</p>
+            </div>
+          </div>
+          <div class="story-grid">
+            <section class="story-block">
+              <div class="story-header">
+                <h3>Current leaders</h3>
+                <span class="story-kicker">All-time bests</span>
+              </div>
+              <div class="leader-stack" id="record-cards"></div>
+            </section>
+            <section class="story-block">
+              <div class="story-header">
+                <h3>Fresh PRs</h3>
+                <span class="story-kicker">Recent record breakers</span>
+              </div>
+              <div class="event-list" id="record-events"></div>
+            </section>
+            <section class="story-block">
+              <div class="story-header">
+                <h3>Milestones</h3>
+                <span class="story-kicker">Lifetime checkpoints</span>
+              </div>
+              <div class="event-list" id="milestone-events"></div>
+            </section>
+          </div>
+        </section>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header panel-header-stack-mobile">
+          <div>
+            <h2>Recent rides</h2>
+            <p class="subtle" id="status">Loading…</p>
+          </div>
+          <p class="subtle rides-helper">Click a ride to load full route, charts, and ride metrics.</p>
+        </div>
+        <div id="rides"></div>
+      </section>
+    </main>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

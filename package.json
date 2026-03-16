@@ -1,0 +1,63 @@
+{
+  "name": "strava-dashboard",
+  "productName": "Strava Dashboard",
+  "version": "1.2.0",
+  "description": "Local-first Strava dashboard with a desktop-ready shell",
+  "main": "electron-main.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "desktop": "electron .",
+    "desktop:dev": "ELECTRON_ENABLE_LOGGING=1 electron .",
+    "rebuild:node": "echo no-native-rebuild-needed",
+    "rebuild:electron": "echo no-native-rebuild-needed",
+    "dist": "electron-builder --mac dmg zip",
+    "dist:dir": "electron-builder --dir",
+    "postinstall": "npm run rebuild:node"
+  },
+  "keywords": [
+    "strava",
+    "dashboard",
+    "electron",
+    "macos"
+  ],
+  "author": "Ryan Romero",
+  "license": "MIT",
+  "type": "module",
+  "private": false,
+  "build": {
+    "appId": "com.ryanromero.strava-dashboard",
+    "productName": "Strava Dashboard",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron-main.js",
+      "src/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "mac": {
+      "category": "public.app-category.sports",
+      "icon": "build/icon.icns",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "dmg": {
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    }
+  },
+  "dependencies": {
+    "dotenv": "^17.3.1",
+    "express": "^5.2.1",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
