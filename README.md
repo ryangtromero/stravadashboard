@@ -1,106 +1,157 @@
-# Strava Dashboard
+# Strava Dashboard Web App
 
-Local-first Strava ride dashboard with a desktop-ready Electron shell for macOS.
+Local-first Strava ride dashboard built to run best as a **local web app in your browser**, with the Electron wrapper kept as an optional secondary path.
 
-## Highlights
+This revision exists specifically to avoid the usual macOS unsigned-app friction. The easiest way to use it is:
 
-- Local SQLite storage for ride history and derived metrics
-- Strava OAuth connect flow with in-app settings
-- Desktop app packaging via Electron + `electron-builder`
-- Ride map, yearly comparison, fitness/load trends, records, and milestones
-- Background derived-analytics refresh after sync, with the UI auto-refreshing when caches finish rebuilding
-- Lazy heatmap loading so the default dashboard path stays lighter and faster
-- Local app-data storage instead of keeping working data in the repo
+1. keep the project folder local
+2. launch the local server
+3. let it open in your normal browser
+4. keep all Strava data on your machine
 
-## Privacy / storage model
+## What changed in this revision
 
-This project is designed to stay local-first:
+- Web app is now the **primary distribution path**
+- The original `/Users/ryanromero/Desktop/strava-dashboard` project was left untouched
+- This new revision lives in `/Users/ryanromero/Desktop/strava-dashboard-webapp`
+- Added launcher scripts so people can run it locally without packaging/signing drama
+- Added a repo-local data folder path for launcher-based runs: `local-data/`
+- Electron packaging is still available, but it is no longer the recommended first path
 
-- **Desktop app data:** `~/Library/Application Support/Strava Dashboard`
-- **Override for testing:** `STRAVA_DASHBOARD_DATA_DIR=/some/path`
-- **Legacy repo-root data:** existing `./data` files are migrated forward automatically if the app-data directory is empty
-- `.env` is still supported as a legacy fallback for development, but the preferred path is the in-app Settings flow
+## Best way to run it on macOS
 
-## Development
+### Double-click launcher
 
-### Browser mode
+From Finder, open:
+
+- `Launch Strava Dashboard.command`
+
+That script will:
+
+- install dependencies if needed
+- start the local server on port `4312`
+- store app data in `./local-data`
+- open `http://localhost:4312` in your browser
+- keep logs in `./.run/server.log`
+
+To stop the background server later, use:
+
+- `Stop Strava Dashboard.command`
+
+## CLI usage
 
 ```bash
 npm install
-npm start
+npm run web
 ```
 
-Open `http://localhost:4312`
+Then open:
 
-### Desktop mode
+```bash
+http://localhost:4312
+```
+
+If you want the browser to open for you:
+
+```bash
+npm run web:open
+```
+
+If you want the full launcher behavior from Terminal:
+
+```bash
+npm run web:launch
+```
+
+Stop it with:
+
+```bash
+npm run web:stop
+```
+
+## Storage model for this revision
+
+For the new web-first launcher flow, the app defaults to a **project-local writable folder**:
+
+- `./local-data/settings.json`
+- `./local-data/strava.db`
+
+The launcher sets:
+
+```bash
+STRAVA_DASHBOARD_DATA_DIR=./local-data
+```
+
+That makes the project easy to move, back up, and run locally without relying on Electron-specific storage behavior.
+
+You can still override storage manually if you want:
+
+```bash
+STRAVA_DASHBOARD_DATA_DIR=/some/path npm run web
+```
+
+## First-run setup
+
+1. Launch the app
+2. Open the Settings panel if it is not already visible
+3. Paste your Strava API app values
+4. In Strava app settings, use:
+   - Website: `http://localhost:4312`
+   - Authorization Callback Domain: `localhost`
+   - Callback URL: `http://localhost:4312/auth/strava/callback`
+5. Save settings
+6. Click **Connect Strava**
+7. Run **Quick sync** for normal updates or **Full backfill** for the full archive
+
+## Existing features kept working
+
+This revision keeps the existing dashboard feature set intact:
+
+- local settings + SQLite storage
+- Strava OAuth connect flow
+- quick sync and full backfill
+- ride list and ride detail view
+- route maps and heatmap
+- yearly comparison
+- fitness / load trends
+- records and milestones
+- browser mode and optional Electron mode
+
+## Optional Electron path
+
+If you still want the desktop wrapper:
 
 ```bash
 npm install
 npm run desktop
 ```
 
-## First-run setup
-
-1. Launch the app
-2. Open **Settings** if the setup panel is not already visible
-3. Paste your Strava API app values
-4. Use this callback in your Strava app settings:
-   - `http://localhost:4312/auth/strava/callback`
-   - or the port-specific callback shown inside the app
-5. Click **Save settings**
-6. Click **Connect Strava**
-7. After auth returns, click **Sync now**
-
-## Build the Mac app
+Build artifacts:
 
 ```bash
-npm run dist:dir   # unpacked .app for local verification
-npm run dist       # DMG + ZIP artifacts under dist/
+npm run dist:dir
+npm run dist
 ```
 
-See [RELEASE.md](./RELEASE.md) for release prep, GitHub publication, and Apple signing/notarization notes.
+But for sharing and day-to-day local use, the browser-based path is the better default.
 
 ## Files that matter
 
-- `electron-main.js` — Electron desktop wrapper and local server bootstrap
-- `src/paths.js` — app-data path resolution and legacy data migration
-- `src/server.js` — Express app + API routes + setup/settings endpoints
-- `src/config.js` — local settings persistence and desktop-aware config
-- `src/db.js` — SQLite persistence
-- `src/strava.js` — Strava OAuth + API client using saved settings
+- `src/server.js` — Express app and API routes
+- `public/` — browser UI
+- `scripts/launch-webapp.sh` — web-first launcher
+- `scripts/stop-webapp.sh` — stops launcher-started server
+- `Launch Strava Dashboard.command` — Finder-friendly macOS launcher
+- `Stop Strava Dashboard.command` — Finder-friendly stop script
 
-## Current packaging status
+## Verification notes for this revision
 
-Already wired:
+Verified locally in web mode:
 
-- Electron builder config
-- Mac build scripts for unpacked app, DMG, and ZIP
-- `better-sqlite3` rebuild + packaging support
-- Placeholder icon assets so packaged builds look sane before final branding
-- Real app metadata (`productName`, `appId`, license)
-
-Still required for polished public distribution:
-
-1. Final branded app icon artwork
-2. Developer ID signing + notarization setup
-3. GitHub repository/release creation
-4. README screenshots or demo media
-
-## Environment fallback
-
-Copy `.env.example` to `.env` only if you want the legacy development path:
-
-```bash
-cp .env.example .env
-```
-
-```dotenv
-PORT=4312
-STRAVA_CLIENT_ID=
-STRAVA_CLIENT_SECRET=
-STRAVA_REDIRECT_URI=http://localhost:4312/auth/strava/callback
-STRAVA_SCOPES=read,activity:read_all
-```
+- dependencies install successfully
+- server starts on `http://localhost:4312`
+- `/health` responds successfully
+- launcher script opens the browser-facing local app path
 
 ## License
 

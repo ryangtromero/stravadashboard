@@ -7,6 +7,7 @@ const mapOptionsNoteEl = document.getElementById('map-options-note');
 const yearlyStatusEl = document.getElementById('yearly-status');
 const yearCardsEl = document.getElementById('year-cards');
 const syncButton = document.getElementById('sync-button');
+const backfillButton = document.getElementById('backfill-button');
 const connectButton = document.getElementById('connect-button');
 const settingsToggleButton = document.getElementById('settings-toggle');
 const setupPanelEl = document.getElementById('setup-panel');
@@ -22,6 +23,13 @@ const setupConnectButton = document.getElementById('setup-connect-button');
 const callbackPreviewEl = document.getElementById('callback-preview');
 const paceStatusEl = document.getElementById('pace-status');
 const paceCardsEl = document.getElementById('pace-cards');
+const storageSummaryEl = document.getElementById('storage-summary');
+const storageHintEl = document.getElementById('storage-hint');
+const storagePanelEl = document.getElementById('storage-panel');
+const storageAppDataButton = document.getElementById('storage-appdata-button');
+const storagePortableButton = document.getElementById('storage-portable-button');
+const storageCustomButton = document.getElementById('storage-custom-button');
+const storageOpenButton = document.getElementById('storage-open-button');
 const recordCardsEl = document.getElementById('record-cards');
 const recordEventsEl = document.getElementById('record-events');
 const milestoneEventsEl = document.getElementById('milestone-events');
@@ -55,12 +63,14 @@ let currentRides = [];
 let currentTrends = null;
 let currentDetailPoints = [];
 let currentSetup = null;
+let currentStorageInfo = null;
 let dashboardLoadToken = 0;
 let mainBaseLayer = null;
 let detailBaseLayer = null;
 let summaryPollHandle = null;
 let backgroundRefreshHandled = false;
 let heatmapRequestPromise = null;
+let awaitingDesktopOauth = false;
 const chartInstances = {};
 const rideDetailCache = new Map();
 const rideStreamCache = new Map();
@@ -494,7 +504,70 @@ function renderWeeklyBreakdown(trends) {
 
 function getDefaultRedirectUri(port = 4312) { return `http://localhost:${port}/auth/strava/callback`; }
 function updateCallbackPreview() { callbackPreviewEl.textContent = redirectUriInputEl.value || getDefaultRedirectUri(portInputEl.value || 4312); }
+async function handleOauthCompletion(payload = {}) {
+  awaitingDesktopOauth = false;
+  if (payload?.ok) {
+    setupStatusEl.textContent = 'Strava connected. You can sync now.';
+    statusEl.textContent = 'Strava connected. Ready to sync.';
+    await loadDashboard();
+    return;
+  }
+  const message = payload?.error || 'Strava connection did not complete. Start Connect Strava again.';
+  setupStatusEl.textContent = message;
+  statusEl.textContent = message;
+}
 function toggleSetupPanel(force) { const shouldShow = typeof force === 'boolean' ? force : setupPanelEl.hidden; setupPanelEl.hidden = !shouldShow; }
+function renderStorageInfo(info) {
+  currentStorageInfo = info || null;
+  if (!storagePanelEl) return;
+  const desktopApi = window.desktopStorage;
+  if (!desktopApi?.available) {
+    storageSummaryEl.textContent = 'Browser/dev mode: set STRAVA_DASHBOARD_DATA_DIR if you want a custom data folder.';
+    storageHintEl.textContent = 'Desktop-only folder switching is unavailable here. For browser mode, use the STRAVA_DASHBOARD_DATA_DIR environment variable before launch.';
+    [storageAppDataButton, storagePortableButton, storageCustomButton, storageOpenButton].forEach((button) => { if (button) button.disabled = true; });
+    return;
+  }
+  if (!info) {
+    storageSummaryEl.textContent = 'Loading storage location…';
+    return;
+  }
+  const modeCopy = info.mode === 'portable' ? 'Portable beside app' : info.mode === 'custom' ? 'Custom folder' : 'Application Support';
+  storageSummaryEl.textContent = `${modeCopy}: ${info.dataDir}`;
+  storageHintEl.textContent = info.source === 'env'
+    ? 'This launch is using STRAVA_DASHBOARD_DATA_DIR, so in-app storage switching is effectively overridden until you remove that environment variable.'
+    : 'Changing this copies your local settings/database into the selected folder if needed, then restarts the app.';
+  const envLocked = info.source === 'env';
+  [storageAppDataButton, storagePortableButton, storageCustomButton].forEach((button) => { if (button) button.disabled = envLocked; });
+}
+async function refreshStorageInfo() {
+  if (!window.desktopStorage?.available) {
+    renderStorageInfo(null);
+    return null;
+  }
+  try {
+    const info = await window.desktopStorage.getInfo();
+    renderStorageInfo(info);
+    return info;
+  } catch (error) {
+    storageSummaryEl.textContent = error.message;
+    return null;
+  }
+}
+async function switchStorageMode(mode, customPath) {
+  if (!window.desktopStorage?.available) return;
+  const targetButton = mode === 'custom' ? storageCustomButton : mode === 'portable' ? storagePortableButton : storageAppDataButton;
+  const originalText = targetButton?.textContent;
+  if (targetButton) { targetButton.disabled = true; targetButton.textContent = 'Switching…'; }
+  try {
+    await window.desktopStorage.setMode({ mode, customPath });
+    storageSummaryEl.textContent = 'Storage location updated. Restarting app…';
+  } catch (error) {
+    storageSummaryEl.textContent = error.message;
+    await refreshStorageInfo();
+  } finally {
+    if (targetButton && originalText) targetButton.textContent = originalText;
+  }
+}
 function applySettingsToForm(settings = {}) {
   clientIdInputEl.value = settings?.strava?.clientId || '';
   clientSecretInputEl.value = '';
@@ -512,16 +585,21 @@ function applySetupState(setup) {
   setupStatusEl.textContent = setup.connected
     ? (setup.rideCount ? `Connected and tracking ${setup.rideCount} rides. You can still update local app settings here.` : 'Connected to Strava. Run your first sync when ready.')
     : (setup.needsCredentials ? 'Add your Strava API app settings first, then connect your account.' : 'Credentials are saved locally. Next step: connect your Strava account.');
+  const desktopAuthHref = window.desktopStorage?.available ? '#desktop-auth' : '/auth/strava';
   connectButton.textContent = setup.connected ? 'Reconnect Strava' : 'Connect Strava';
   connectButton.classList.toggle('secondary', !setup.canConnect);
-  connectButton.setAttribute('href', setup.canConnect ? '/auth/strava' : '#setup');
+  connectButton.setAttribute('href', setup.canConnect ? desktopAuthHref : '#setup');
+  connectButton.dataset.authUrl = '/auth/strava';
   syncButton.disabled = !setup.connected;
-  setupConnectButton.setAttribute('href', setup.canConnect ? '/auth/strava' : '#setup');
+  if (backfillButton) backfillButton.disabled = !setup.connected;
+  setupConnectButton.setAttribute('href', setup.canConnect ? desktopAuthHref : '#setup');
+  setupConnectButton.dataset.authUrl = '/auth/strava';
 }
 async function loadSetupState() {
   const res = await fetch('/api/setup');
   const setup = await res.json();
   applySetupState(setup);
+  await refreshStorageInfo();
 }
 async function saveSettings({ connectAfter = false } = {}) {
   saveSettingsButton.disabled = true;
@@ -542,7 +620,15 @@ async function saveSettings({ connectAfter = false } = {}) {
     clientSecretInputEl.value = '';
     await loadSetupState();
     statusEl.textContent = 'Settings saved locally.';
-    if (connectAfter && currentSetup?.canConnect) window.location.href = '/auth/strava';
+    if (connectAfter && currentSetup?.canConnect) {
+      if (window.desktopStorage?.available) {
+        awaitingDesktopOauth = true;
+        await window.desktopStorage.openExternal(`${window.location.origin}/auth/strava`);
+        setupStatusEl.textContent = 'Complete login in your browser, then return to the app. The app will reconnect automatically when auth finishes.';
+      } else {
+        window.location.href = '/auth/strava';
+      }
+    }
   } catch (error) {
     setupStatusEl.textContent = error.message;
   } finally {
@@ -638,6 +724,7 @@ async function loadDashboard() {
   if (loadToken !== dashboardLoadToken) return;
 
   applySetupState(bootstrap.setup);
+  await refreshStorageInfo();
 
   const summary = bootstrap.summary || {};
   const rides = bootstrap.activities || [];
@@ -710,16 +797,110 @@ async function loadDashboard() {
   });
 }
 
-syncButton.addEventListener('click', async () => { syncButton.disabled = true; syncButton.textContent = 'Syncing…'; try { const res = await fetch('/api/sync', { method: 'POST' }); const data = await res.json(); if (!res.ok) throw new Error(data.error || 'Sync failed'); rideDetailCache.clear(); rideStreamCache.clear(); await loadDashboard(); } catch (error) { statusEl.textContent = error.message; } finally { syncButton.disabled = false; syncButton.textContent = 'Sync now'; } });
+async function runSync(mode = 'incremental') {
+  const isFull = mode === 'full';
+  syncButton.disabled = true;
+  if (backfillButton) backfillButton.disabled = true;
+  syncButton.textContent = isFull ? 'Quick sync' : 'Syncing…';
+  if (backfillButton) backfillButton.textContent = isFull ? 'Backfilling…' : 'Full backfill';
+  statusEl.textContent = isFull ? 'Running full-history backfill…' : 'Running quick sync…';
+  try {
+    const res = await fetch('/api/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Sync failed');
+    rideDetailCache.clear();
+    rideStreamCache.clear();
+    await loadDashboard();
+  } catch (error) {
+    statusEl.textContent = error.message;
+  } finally {
+    syncButton.disabled = false;
+    if (backfillButton) backfillButton.disabled = false;
+    syncButton.textContent = 'Quick sync';
+    if (backfillButton) backfillButton.textContent = 'Full backfill';
+  }
+}
+
+syncButton.addEventListener('click', async () => { await runSync('incremental'); });
+backfillButton?.addEventListener('click', async () => { await runSync('full'); });
 settingsToggleButton?.addEventListener('click', () => toggleSetupPanel());
 settingsFormEl?.addEventListener('submit', async (event) => { event.preventDefault(); await saveSettings(); });
-setupConnectButton?.addEventListener('click', async (event) => { if (setupConnectButton.getAttribute('href') === '/auth/strava') return; event.preventDefault(); await saveSettings({ connectAfter: true }); });
+setupConnectButton?.addEventListener('click', async (event) => {
+  if (setupConnectButton.getAttribute('href') !== '/auth/strava') {
+    event.preventDefault();
+    await saveSettings({ connectAfter: true });
+    return;
+  }
+  await openStravaConnect(event, setupConnectButton);
+});
 portInputEl?.addEventListener('input', () => { if (!redirectUriInputEl.value || redirectUriInputEl.value.includes('/auth/strava/callback')) redirectUriInputEl.value = getDefaultRedirectUri(portInputEl.value || 4312); updateCallbackPreview(); });
 redirectUriInputEl?.addEventListener('input', updateCallbackPreview);
-connectButton?.addEventListener('click', (event) => { if (connectButton.getAttribute('href') === '/auth/strava') return; event.preventDefault(); toggleSetupPanel(true); setupStatusEl.textContent = 'Save your local Strava app settings first.'; });
+async function openStravaConnect(event, sourceEl) {
+  const authUrl = sourceEl?.dataset?.authUrl || '/auth/strava';
+  const canConnect = currentSetup?.canConnect;
+  if (!canConnect) {
+    event?.preventDefault();
+    toggleSetupPanel(true);
+    setupStatusEl.textContent = 'Save your local Strava app settings first.';
+    return;
+  }
+  if (window.desktopStorage?.available) {
+    event?.preventDefault();
+    awaitingDesktopOauth = true;
+    await window.desktopStorage.openExternal(`${window.location.origin}${authUrl}`);
+    statusEl.textContent = 'Opened Strava login in your default browser.';
+    setupStatusEl.textContent = 'Complete login in your browser, then return to the app. The app will reconnect automatically when auth finishes.';
+    return;
+  }
+  if (sourceEl?.getAttribute('href') !== authUrl) {
+    event?.preventDefault();
+    window.location.href = authUrl;
+  }
+}
+
+connectButton?.addEventListener('click', (event) => openStravaConnect(event, connectButton));
 mapModeToggleEl?.addEventListener('click', (event) => { const button = event.target.closest('[data-map-mode]'); if (!button) return; setMapMode(button.dataset.mapMode); });
 trendsModeToggleEl?.addEventListener('click', (event) => { const button = event.target.closest('[data-trend-mode]'); if (!button) return; setTrendMode(button.dataset.trendMode); });
 mapStyleSelectEl?.addEventListener('change', () => { renderMainMap(); if (detailMap) syncMapBaseLayers(detailMap, detailBaseLayer); });
 mapFocusSelectEl?.addEventListener('change', renderMainMap);
 mapLabelsToggleEl?.addEventListener('change', () => { renderMainMap(); if (detailMap) syncMapBaseLayers(detailMap, detailBaseLayer); });
+storageAppDataButton?.addEventListener('click', async () => { await switchStorageMode('appData'); });
+storagePortableButton?.addEventListener('click', async () => { await switchStorageMode('portable'); });
+storageCustomButton?.addEventListener('click', async () => {
+  if (!window.desktopStorage?.available) return;
+  try {
+    const selected = await window.desktopStorage.chooseCustomDir();
+    if (!selected) return;
+    await switchStorageMode('custom', selected);
+  } catch (error) {
+    storageSummaryEl.textContent = error.message;
+  }
+});
+storageOpenButton?.addEventListener('click', async () => {
+  if (!window.desktopStorage?.available) return;
+  try {
+    await window.desktopStorage.openCurrentDir();
+  } catch (error) {
+    storageSummaryEl.textContent = error.message;
+  }
+});
+if (window.desktopStorage?.onOauthStatus) {
+  window.desktopStorage.onOauthStatus((payload) => {
+    handleOauthCompletion(payload).catch((error) => {
+      console.error(error);
+      const message = error?.message || String(error);
+      setupStatusEl.textContent = message;
+      statusEl.textContent = message;
+    });
+  });
+}
+if (window.desktopStorage?.onOauthBrowserReturn) {
+  window.desktopStorage.onOauthBrowserReturn((payload) => {
+    if (!awaitingDesktopOauth) return;
+    statusEl.textContent = payload?.ok === false
+      ? 'Returned from browser. The Strava connection needs attention.'
+      : 'Returned from browser. Finishing Strava connection…';
+    setupStatusEl.textContent = statusEl.textContent;
+  });
+}
 setMapMode('lines'); setTrendMode('miles'); loadDashboard().catch((error) => { statusEl.textContent = error.message; });

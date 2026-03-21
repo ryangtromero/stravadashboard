@@ -17,7 +17,8 @@
         </div>
         <div class="actions">
           <a class="button" id="connect-button" href="/auth/strava">Connect Strava</a>
-          <button class="button secondary" id="sync-button">Sync now</button>
+          <button class="button secondary" id="sync-button">Quick sync</button>
+          <button class="button secondary" id="backfill-button">Full backfill</button>
           <button class="button secondary" id="settings-toggle">Settings</button>
         </div>
       </header>
@@ -55,20 +56,42 @@
               <button class="button" type="submit" id="save-settings-button">Save settings</button>
               <a class="button secondary" href="/auth/strava" id="setup-connect-button">Save and connect</a>
             </div>
+            <section class="storage-panel field-wide" id="storage-panel">
+              <div class="mini-note storage-note">
+                <strong>Data storage</strong>
+                <span id="storage-summary">Loading storage location…</span>
+              </div>
+              <div class="settings-actions">
+                <button class="button secondary" type="button" id="storage-appdata-button">Use Application Support</button>
+                <button class="button secondary" type="button" id="storage-portable-button">Portable beside app</button>
+                <button class="button secondary" type="button" id="storage-custom-button">Choose custom folder…</button>
+                <button class="button secondary" type="button" id="storage-open-button">Open current folder</button>
+              </div>
+              <p class="subtle" id="storage-hint">Desktop builds can keep the database/settings in Application Support, in a sibling “Strava Dashboard Data” folder beside the app, or in any folder you choose. Changing this restarts the app.</p>
+            </section>
             <p class="subtle" id="settings-hint">The desktop app stores settings in a local JSON file instead of making you edit <code>.env</code>.</p>
           </form>
           <aside class="setup-notes">
+            <article class="mini-note">
+              <strong>Get your Strava API info</strong>
+              <span>Create or open your Strava API app here:</span>
+              <a class="inline-link" href="https://www.strava.com/settings/api" target="_blank" rel="noreferrer">strava.com/settings/api</a>
+            </article>
+            <article class="mini-note">
+              <strong>What to enter in Strava</strong>
+              <span>Website: <code>http://localhost:4312</code><br />Authorization Callback Domain: <code>localhost</code></span>
+            </article>
             <article class="mini-note">
               <strong>Strava app callback</strong>
               <span id="callback-preview">http://localhost:4312/auth/strava/callback</span>
             </article>
             <article class="mini-note">
-              <strong>What happens next</strong>
-              <span>1. Save settings. 2. Click Connect Strava. 3. Approve access. 4. Run your first sync.</span>
+              <strong>What to paste here</strong>
+              <span>Copy the <strong>Client ID</strong> and <strong>Client Secret</strong> from Strava into the fields on the left, then save and connect.</span>
             </article>
             <article class="mini-note">
-              <strong>Desktop-ready</strong>
-              <span>This project can now run in Electron while keeping the same local dashboard APIs.</span>
+              <strong>What happens next</strong>
+              <span>1. Save settings. 2. Click Connect Strava. 3. Approve access. 4. Run your first sync.</span>
             </article>
           </aside>
         </div>
@@ -248,7 +271,7 @@
             <h2>Recent rides</h2>
             <p class="subtle" id="status">Loading…</p>
           </div>
-          <p class="subtle rides-helper">Click a ride to load full route, charts, and ride metrics.</p>
+          <p class="subtle rides-helper">Quick sync grabs recent changes fast. Full backfill walks your entire archive. Click a ride to load full route, charts, and ride metrics.</p>
         </div>
         <div id="rides"></div>
       </section>

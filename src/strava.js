@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { getAuth, saveAuth } from './db.js';
 import { getStravaConfig, hasStravaCredentials } from './config.js';
@@ -32,6 +33,8 @@ const activitySchema = z.object({
   private: z.boolean().optional().nullable()
 }).passthrough();
 
+let pendingOauthState = null;
+
 function getRequiredConfig() {
   if (!hasStravaCredentials()) {
     throw new Error('Strava credentials are missing. Open Settings and add your client ID, client secret, and redirect URI.');
@@ -41,14 +44,26 @@ function getRequiredConfig() {
 
 export function getAuthorizeUrl() {
   const config = getRequiredConfig();
+  pendingOauthState = randomBytes(24).toString('hex');
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
     response_type: 'code',
     approval_prompt: 'auto',
-    scope: config.scopes || 'read,activity:read_all'
+    scope: config.scopes || 'read,activity:read_all',
+    state: pendingOauthState
   });
   return `https://www.strava.com/oauth/authorize?${params.toString()}`;
+}
+
+export function validateOauthState(state) {
+  if (!pendingOauthState) {
+    throw new Error('No OAuth session is waiting for a callback. Start Connect Strava again from the app.');
+  }
+  if (!state || state !== pendingOauthState) {
+    throw new Error('OAuth state mismatch. Start Connect Strava again from the app.');
+  }
+  pendingOauthState = null;
 }
 
 export async function exchangeCodeForToken(code) {
@@ -119,9 +134,11 @@ export async function getValidAccessToken() {
   return parsed.access_token;
 }
 
-export async function fetchActivities(page = 1, perPage = 100) {
+export async function fetchActivities(page = 1, perPage = 100, options = {}) {
   const token = await getValidAccessToken();
   const params = new URLSearchParams({ page: String(page), per_page: String(perPage) });
+  if (options.after) params.set('after', String(options.after));
+  if (options.before) params.set('before', String(options.before));
   const res = await fetch(`https://www.strava.com/api/v3/athlete/activities?${params.toString()}`, {
     headers: { Authorization: `Bearer ${token}` }
   });

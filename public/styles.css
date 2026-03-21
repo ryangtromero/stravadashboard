@@ -84,6 +84,8 @@ h2, h3 { margin-top: 0; }
 .mini-note { display: grid; gap: 4px; border: 1px solid var(--border); border-radius: 14px; padding: 11px 13px; background: rgba(255,255,255,0.02); }
 .mini-note strong { font-size: 14px; }
 .mini-note span { color: var(--muted); font-size: 13px; }
+.inline-link { color: var(--accent-2); font-weight: 700; text-decoration: none; }
+.inline-link:hover { text-decoration: underline; }
 .story-grid { display: grid; gap: 12px; }
 .story-block { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 18px; padding: 14px; }
 .compact-story { padding: 12px; }

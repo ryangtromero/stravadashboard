@@ -2,18 +2,23 @@
   "name": "strava-dashboard",
   "productName": "Strava Dashboard",
   "version": "1.2.0",
-  "description": "Local-first Strava dashboard with a desktop-ready shell",
+  "description": "Local-first Strava dashboard with a web-app-first local launcher and optional Electron shell",
   "main": "electron-main.js",
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
+    "web": "node src/server.js",
+    "web:open": "node scripts/open-browser.mjs http://localhost:4312",
+    "web:launch": "./scripts/launch-webapp.sh",
+    "web:stop": "./scripts/stop-webapp.sh",
     "desktop": "electron .",
     "desktop:dev": "ELECTRON_ENABLE_LOGGING=1 electron .",
     "rebuild:node": "echo no-native-rebuild-needed",
     "rebuild:electron": "echo no-native-rebuild-needed",
     "dist": "electron-builder --mac dmg zip",
     "dist:dir": "electron-builder --dir",
-    "postinstall": "npm run rebuild:node"
+    "postinstall": "npm run rebuild:node",
+    "dist:signed": "electron-builder --mac dmg zip"
   },
   "keywords": [
     "strava",
@@ -33,6 +38,7 @@
     },
     "files": [
       "electron-main.js",
+      "preload.js",
       "src/**/*",
       "public/**/*",
       "package.json"
@@ -45,11 +51,24 @@
         "dmg",
         "zip"
       ],
-      "artifactName": "${productName}-${version}-${arch}.${ext}"
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist"
     },
+    "protocols": [
+      {
+        "name": "Strava Dashboard OAuth Return",
+        "schemes": [
+          "strava-dashboard"
+        ]
+      }
+    ],
     "dmg": {
       "artifactName": "${productName}-${version}-${arch}.${ext}"
-    }
+    },
+    "afterSign": "scripts/notarize.cjs"
   },
   "dependencies": {
     "dotenv": "^17.3.1",
@@ -57,6 +76,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@electron/notarize": "^3.1.1",
     "electron": "^37.2.0",
     "electron-builder": "^25.1.8"
   }

@@ -12,6 +12,8 @@ const MILES_PER_METER = 0.000621371;
 const FEET_PER_METER = 3.28084;
 const MS_PER_DAY = 86400000;
 const LOCAL_TIME_ZONE = 'America/Los_Angeles';
+const RIDE_LIKE_SPORT_TYPES = new Set(['Ride', 'VirtualRide', 'GravelRide', 'MountainBikeRide', 'EBikeRide', 'EMountainBikeRide', 'Handcycle', 'Velomobile']);
+const RIDE_LIKE_TYPES = new Set(['Ride', 'VirtualRide']);
 
 const DEFAULT_FITNESS_RESPONSE = {
   overview: null,
@@ -241,13 +243,30 @@ function buildMilestoneEvent({ category, title, detail, value, date, rideId, rid
   };
 }
 
+export function isRideLikeActivity(activity) {
+  const sportType = activity?.sport_type ? String(activity.sport_type) : '';
+  const type = activity?.type ? String(activity.type) : '';
+  return RIDE_LIKE_SPORT_TYPES.has(sportType) || RIDE_LIKE_TYPES.has(type);
+}
+
 function getRideRows() {
   return db.prepare(`
-    SELECT id, name, start_date, distance, moving_time, elapsed_time, total_elevation_gain, average_speed, max_speed, kudos_count, achievement_count, raw_json
+    SELECT id, name, sport_type, type, start_date, distance, moving_time, elapsed_time, total_elevation_gain, average_speed, max_speed, kudos_count, achievement_count, raw_json
     FROM activities
-    WHERE type = 'Ride' OR sport_type = 'Ride'
     ORDER BY datetime(start_date) ASC
-  `).all();
+  `).all().filter(isRideLikeActivity);
+}
+
+export function getLatestRideLikeActivityTimestamp() {
+  const row = db.prepare(`
+    SELECT start_date, sport_type, type
+    FROM activities
+    ORDER BY datetime(start_date) DESC
+    LIMIT 250
+  `).all().find(isRideLikeActivity);
+  if (!row?.start_date) return null;
+  const timestamp = Math.floor(new Date(row.start_date).getTime() / 1000);
+  return Number.isFinite(timestamp) ? timestamp : null;
 }
 
 function markDerivedDirty(keys = []) {
@@ -288,7 +307,13 @@ export function saveAuth(auth) {
       scope=excluded.scope,
       updated_at=CURRENT_TIMESTAMP
   `);
-  stmt.run(auth);
+  stmt.run({
+    athlete_id: auth.athlete_id,
+    access_token: auth.access_token,
+    refresh_token: auth.refresh_token,
+    expires_at: auth.expires_at,
+    scope: auth.scope
+  });
 }
 
 export function getAuth() {
@@ -337,7 +362,20 @@ export function upsertActivity(activity) {
       synced_at=CURRENT_TIMESTAMP
   `);
   stmt.run({
-    ...activity,
+    id: activity.id,
+    name: activity.name,
+    sport_type: activity.sport_type,
+    type: activity.type,
+    distance: activity.distance,
+    moving_time: activity.moving_time,
+    elapsed_time: activity.elapsed_time,
+    total_elevation_gain: activity.total_elevation_gain,
+    average_speed: activity.average_speed,
+    max_speed: activity.max_speed,
+    start_date: activity.start_date,
+    timezone: activity.timezone,
+    kudos_count: activity.kudos_count,
+    achievement_count: activity.achievement_count,
     trainer: toSqliteBool(activity.trainer),
     commute: toSqliteBool(activity.commute),
     manual: toSqliteBool(activity.manual),
@@ -345,7 +383,7 @@ export function upsertActivity(activity) {
     raw_json: nextRawJson
   });
 
-  if (changed && (activity.type === 'Ride' || activity.sport_type === 'Ride')) {
+  if (changed && isRideLikeActivity(activity)) {
     markDerivedDirty(['yearly', 'insights', 'fitness']);
     db.prepare('DELETE FROM derived_ride_details WHERE activity_id = ?').run(activity.id);
   }
@@ -448,15 +486,18 @@ export function getSyncState() {
 }
 
 export function getSummary() {
-  const row = db.prepare(`
-    SELECT
-      COUNT(*) AS count,
-      COALESCE(SUM(distance), 0) AS distance,
-      COALESCE(SUM(moving_time), 0) AS movingTime,
-      COALESCE(SUM(total_elevation_gain), 0) AS elevation
+  const rides = db.prepare(`
+    SELECT distance, moving_time, total_elevation_gain, sport_type, type
     FROM activities
-    WHERE type = 'Ride' OR sport_type = 'Ride'
-  `).get();
+  `).all().filter(isRideLikeActivity);
+
+  const row = rides.reduce((acc, ride) => {
+    acc.count += 1;
+    acc.distance += ride.distance ?? 0;
+    acc.movingTime += ride.moving_time ?? 0;
+    acc.elevation += ride.total_elevation_gain ?? 0;
+    return acc;
+  }, { count: 0, distance: 0, movingTime: 0, elevation: 0 });
 
   const sync = getSyncState();
   return { ...row, lastSyncAt: sync?.last_sync_at ?? null, syncStatus: sync?.last_sync_status ?? 'idle', connected: !!getAuth() };

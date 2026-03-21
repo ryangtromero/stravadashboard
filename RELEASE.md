@@ -1,23 +1,78 @@
 # Release Notes / Distribution Guide
 
-This project can already be built into a local macOS app, but public distribution still has two separate tracks:
+This revision is intentionally **web-app-first**.
 
-1. **GitHub readiness** — source repo, docs, license, screenshots, tags, releases
-2. **Apple distribution readiness** — code signing, notarization, and final DMG trust flow
+The recommended way to distribute/use it is:
 
-## What is already wired
+- share the source/project folder
+- run it locally with Node
+- open it in the user's normal browser
+- avoid macOS signing/notarization as the primary path
 
-- Electron shell around the local Express app
-- `electron-builder` config in `package.json`
-- `npm run dist:dir` for an unpacked `.app`
-- `npm run dist` for `dmg` + `zip` artifacts
-- `better-sqlite3` rebuild steps for Electron
-- Local app-data storage under `~/Library/Application Support/Strava Dashboard`
-- Legacy repo-root `data/` migration support
-- In-app first-run settings flow for Strava credentials
-- Placeholder app icon assets under `build/`
+Electron packaging still exists as an optional extra, but it is no longer the main delivery strategy.
 
-## Local verification before every release
+## Primary local distribution path
+
+### Finder-friendly macOS launchers
+
+- `Launch Strava Dashboard.command`
+- `Stop Strava Dashboard.command`
+
+### Terminal commands
+
+```bash
+npm install
+npm run web:launch
+```
+
+Manual server-only path:
+
+```bash
+npm install
+npm run web
+```
+
+Open:
+
+```bash
+http://localhost:4312
+```
+
+## Web-first local verification
+
+Use this before sharing the revision:
+
+```bash
+npm install
+npm run web
+curl http://localhost:4312/health
+```
+
+Expected result: JSON with `ok: true`.
+
+Launcher-based runs store writable app data under:
+
+- `./local-data/`
+
+and logs under:
+
+- `./.run/server.log`
+
+## Why this is the better default
+
+Compared with a packaged Electron app, this path:
+
+- avoids unsigned-app warnings as the main user experience
+- avoids Apple signing/notarization requirements for casual local use
+- keeps the same Strava features available
+- is easier to debug when something goes wrong
+- makes local data location explicit and portable
+
+## Optional Electron release track
+
+If a signed desktop app is still wanted later, the Electron track remains available.
+
+### Local Electron verification
 
 ```bash
 npm install
@@ -25,17 +80,7 @@ npm run dist:dir
 open dist/mac-arm64/Strava\ Dashboard.app
 ```
 
-Smoke-test checklist:
-
-- App launches
-- Settings screen appears on first run if not configured
-- Settings save correctly
-- `Connect Strava` opens the browser
-- OAuth callback returns to the app flow
-- `Sync now` works with real credentials
-- Dashboard data renders after sync
-
-## Build release artifacts
+### Packaged artifacts
 
 ```bash
 npm run dist
@@ -46,40 +91,16 @@ Expected output:
 - `dist/Strava Dashboard-<version>-arm64.dmg`
 - `dist/Strava Dashboard-<version>-arm64.zip`
 
-## GitHub release checklist
+## Apple signing / notarization
 
-Before publishing the repository:
+Unsigned Electron builds are fine for internal/local testing, but public macOS app distribution still requires:
 
-- [x] Add `LICENSE`
-- [x] Add `.env.example`
-- [x] Add release/build documentation
-- [x] Ignore local secrets, DBs, and build output
-- [ ] Review commit history for accidental secrets
-- [ ] Add screenshots/GIFs for the README
-- [ ] Create the GitHub repository
-- [ ] Push source
-- [ ] Create a version tag
-- [ ] Draft a GitHub Release and upload DMG/ZIP
+- Apple Developer account
+- Developer ID certificate
+- notarization credentials
+- final signing validation
 
-Suggested release assets:
-
-- Source code (`git tag` / GitHub auto-generated archives)
-- macOS DMG
-- macOS ZIP
-- Checksums (`shasum -a 256 dist/*.{dmg,zip}`)
-
-## Apple signing / notarization checklist
-
-Unsigned builds are fine for local use and testing, but public macOS distribution should use Apple signing and notarization.
-
-Still required from the repository owner:
-
-- [ ] Apple Developer account
-- [ ] Developer ID Application certificate installed in Keychain
-- [ ] Apple notarization credentials configured for `electron-builder`
-- [ ] Final signing identity name confirmed
-
-Typical environment variables (set locally, not in git):
+Typical environment variables:
 
 ```bash
 export APPLE_ID="you@example.com"
@@ -88,35 +109,14 @@ export APPLE_TEAM_ID="TEAMID1234"
 export CSC_NAME="Developer ID Application: Your Name (TEAMID1234)"
 ```
 
-After signing credentials are configured, rebuild with:
-
-```bash
-npm run dist
-```
-
-Then validate:
+Validation commands:
 
 ```bash
 spctl --assess --type open --context context:primary-signature -v dist/Strava\ Dashboard-*.dmg
 codesign --verify --deep --strict dist/mac-arm64/Strava\ Dashboard.app
 ```
 
-## Important note about signing
+## Current recommendation
 
-This repository does **not** include signing credentials, notarization secrets, or hardcoded signing config. That is intentional.
-
-The current build setup is safe for:
-
-- local development
-- local testing
-- sharing source code publicly
-- making unsigned preview builds
-
-The owner must provide Apple credentials to finish trusted public macOS distribution.
-
-## Optional polish still worth adding later
-
-- Real app icon export from final brand artwork
-- README screenshots
-- GitHub Actions CI for lint/build/release artifacts
-- Auto-update strategy (only after a stable release channel exists)
+Use the web app path first.
+Only use Electron packaging when there is a specific reason to ship a signed desktop bundle.
